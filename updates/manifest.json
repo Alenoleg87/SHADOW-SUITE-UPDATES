@@ -1,8 +1,8 @@
 {
   "app": "SHADOW-SUITE-PRO",
-  "version": "2.2.30",
+  "version": "2.2.31",
   "channel": "stable",
-  "release_dir": "updates/releases/v2.2.30",
+  "release_dir": "updates/releases/v2.2.31",
   "files": [
     {
       "path": "integrations/__init__.py",
@@ -94,7 +94,7 @@
     },
     {
       "path": "tools/edu_checker.py",
-      "sha256": "e3223a23ed889f99cda8a1c7b0876637c24c5adc6785231ba6271080e7708e53"
+      "sha256": "bcf96420e961b39aaad48fa2d22d4883999de6cb735643b5d245abc968b66b25"
     }
   ]
 }

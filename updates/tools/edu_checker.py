@@ -178,6 +178,7 @@ QHeaderView::section {
 }
 """
 
+
 class RuntimeThread(QThread):
     result_signal = Signal(object)
     progress_signal = Signal(int, int)
@@ -204,7 +205,7 @@ class RuntimeThread(QThread):
 
 class UniversityWorker(QThread):
     status_signal = Signal(int, str, str)
-    result_signal = Signal(str, str, str, str)
+    result_signal = Signal(str, str, str, str, str)
     log_signal = Signal(str)
     diag_signal = Signal(str, str, dict)
 
@@ -229,9 +230,10 @@ class UniversityWorker(QThread):
     def run(self):
         label = f"Browser #{self.browser_id}"
         proxy_label = "DIRECT" if self.direct else self.proxy.label
-        target_url = UNIVERSITY_URLS.get(self.selected_engine, UNIVERSITY_URLS["UIT"])
+        locked_engine = self.selected_engine
+        target_url = UNIVERSITY_URLS.get(locked_engine, UNIVERSITY_URLS["UIT"])
 
-        self.diag_signal.emit("worker", "thread_started", {"browser_id": self.browser_id, "engine": self.selected_engine, "proxy": proxy_label})
+        self.diag_signal.emit("worker", "thread_started", {"browser_id": self.browser_id, "engine": locked_engine, "proxy": proxy_label})
 
         if self.combo_queue is None or self.combo_queue.empty():
             return
@@ -249,15 +251,15 @@ class UniversityWorker(QThread):
         masked_cne = cne[:3] + "***" if len(cne) > 3 else "***"
         self.status_signal.emit(self.browser_id, f"CHECKING {masked_cne}", proxy_label)
         mode_str = "VISIBLE (SHOW)" if not self.headless else "BACKGROUND (HIDE)"
-        self.log_signal.emit(f"[{label}] Opening [{self.selected_engine}] in {mode_str} for CNE: {masked_cne}")
-        self.diag_signal.emit("worker", "checking_combo", {"cne_masked": masked_cne, "engine": self.selected_engine, "mode": mode_str})
+        self.log_signal.emit(f"[{label}] Opening [{locked_engine}] in {mode_str} for CNE: {masked_cne}")
+        self.diag_signal.emit("worker", "checking_combo", {"cne_masked": masked_cne, "engine": locked_engine, "mode": mode_str})
 
         proxy_config = None
         if not self.direct and self.proxy and self.protocol:
             proxy_config = self.proxy.playwright_config(self.protocol)
 
         res = {"status": "login_error", "extracted_email": None, "detail": "Engine not implemented"}
-        
+
         with sync_playwright() as p:
             browser = None
             context = None
@@ -267,7 +269,7 @@ class UniversityWorker(QThread):
                     launch_opts["proxy"] = proxy_config
 
                 browser = p.firefox.launch(**launch_opts)
-                
+
                 context = browser.new_context(
                     viewport=FIREFOX_VIEWPORT,
                     ignore_https_errors=True,
@@ -280,16 +282,16 @@ class UniversityWorker(QThread):
                 page.goto(target_url, wait_until="domcontentloaded", timeout=45000)
                 page.wait_for_timeout(1000)
 
-                EngineClass = ENGINES.get(self.selected_engine)
+                EngineClass = ENGINES.get(locked_engine)
                 if EngineClass:
                     engine = EngineClass()
                     try:
-                        self.diag_signal.emit("engine", "invoking", {"engine_name": self.selected_engine})
-                        if self.selected_engine == "UMI":
+                        self.diag_signal.emit("engine", "invoking", {"engine_name": locked_engine})
+                        if locked_engine == "UMI":
                             res = engine.run_workflow(page, cne, cni, dob, bac)
-                        elif self.selected_engine in ["UIT", "UAE", "USMBA"]:
+                        elif locked_engine in ["UIT", "UAE", "USMBA"]:
                             res = engine.run_workflow(page, cne, cni, dob)
-                        elif self.selected_engine in ["UCA", "UMP"]:
+                        elif locked_engine in ["UCA", "UMP"]:
                             res = engine.run_workflow(page, cne, dob)
                         else:
                             res = engine.run_workflow(page, cne)
@@ -300,7 +302,7 @@ class UniversityWorker(QThread):
                         self.diag_signal.emit("engine", "exception", {"error": err_msg, "traceback": tb})
                         res = {"status": "login_error", "extracted_email": None, "detail": f"Engine error: {err_msg}"}
                 else:
-                    res = {"status": "login_error", "extracted_email": None, "detail": f"Engine for {self.selected_engine} not found"}
+                    res = {"status": "login_error", "extracted_email": None, "detail": f"Engine for {locked_engine} not found"}
 
             except Exception as play_err:
                 tb = traceback.format_exc()
@@ -328,9 +330,9 @@ class UniversityWorker(QThread):
         display_status = "LOGIN OK" if status == "login_ok" else "LOGIN ERROR"
         display_detail = res["extracted_email"] if status == "login_ok" else detail
 
-        self.result_signal.emit(cne, cni, display_status, display_detail)
+        self.result_signal.emit(locked_engine, cne, cni, display_status, display_detail)
         self.log_signal.emit(f"[{label}] Result -> {display_status} [{display_detail}]")
-        self.diag_signal.emit("worker", "result_emitted", {"status": display_status, "detail": str(display_detail)})
+        self.diag_signal.emit("worker", "result_emitted", {"engine": locked_engine, "status": display_status, "detail": str(display_detail)})
         self.combo_queue.task_done()
 
 
@@ -352,6 +354,7 @@ class EduCheckerWindow(QMainWindow):
         self.runtime_scan_done = False
         self.stopping = False
         self.direct_mode = False
+        self._session_engine = None
 
         self.proxy_pool = ProxyPool()
         self.combo_queue = queue.Queue()
@@ -383,6 +386,15 @@ class EduCheckerWindow(QMainWindow):
         self.build_ui()
         self.diagnostic("system", "startup", {"python": sys.version.split()[0], "os": platform.platform()})
         self.log("Edu Checker Pro initialized successfully (IDLE State).")
+
+    def _active_engine(self):
+        if self._session_engine:
+            return self._session_engine
+        return self.engine_selector.currentText()
+
+    def _on_engine_changed(self, new_engine):
+        if self._session_engine and new_engine and not new_engine.startswith("--") and new_engine != self._session_engine:
+            self.log(f"[SESSION LOCK] Engine selection changed to [{new_engine}], keeping [{self._session_engine}] for current session.")
 
     def panel(self, layout=None):
         panel = QFrame(objectName="panel")
@@ -481,6 +493,7 @@ class EduCheckerWindow(QMainWindow):
         self.engine_selector.addItem("-- Please Select University --")
         self.engine_selector.addItems(list(UNIVERSITY_URLS.keys()))
         self.engine_selector.setCurrentIndex(0)
+        self.engine_selector.currentTextChanged.connect(self._on_engine_changed)
         engine_row.addWidget(self.engine_selector, 1)
         v.addLayout(engine_row)
 
@@ -577,11 +590,11 @@ class EduCheckerWindow(QMainWindow):
             column.setContentsMargins(7, 6, 7, 6)
 
             header = QHBoxLayout()
-            
+
             if is_results:
                 header.addWidget(QLabel("Results", objectName="section"))
                 header.addSpacing(10)
-                
+
                 self.badge_combo = QLabel("Combo : 0 / 0")
                 self.badge_combo.setStyleSheet("""
                     background: #3B4349;
@@ -593,7 +606,7 @@ class EduCheckerWindow(QMainWindow):
                 """)
                 header.addWidget(self.badge_combo)
                 header.addSpacing(6)
-                
+
                 self.badge_ok = QLabel("Login OK : 0")
                 self.badge_ok.setStyleSheet("""
                     background: #315845;
@@ -618,7 +631,7 @@ class EduCheckerWindow(QMainWindow):
                 header.addWidget(self.badge_err)
             else:
                 header.addWidget(QLabel(title, objectName="section"))
-            
+
             header.addStretch()
             clear = QPushButton("♧  Clear")
             header.addWidget(clear)
@@ -649,10 +662,10 @@ class EduCheckerWindow(QMainWindow):
         total_initial = self.total_loaded_combos
         remaining_in_queue = self.combo_queue.qsize()
         current_checked = max(0, total_initial - remaining_in_queue)
-        
+
         login_ok = sum(1 for r in self.results if r[2] == 'LOGIN OK')
         login_error = sum(1 for r in self.results if r[2] != 'LOGIN OK')
-        
+
         if hasattr(self, 'badge_combo'):
             self.badge_combo.setText(f"Combo : {current_checked} / {total_initial}")
         if hasattr(self, 'badge_ok'):
@@ -700,7 +713,7 @@ class EduCheckerWindow(QMainWindow):
             show_btn.setChecked(False)
             show_btn.setFixedWidth(52)
             show_btn.setToolTip("Toggle ON to show real Firefox window for this slot, OFF for background hide")
-            
+
             show_btn.clicked.connect(
                 lambda checked, bid=browser_id: self.log(f"[UI] Browser #{bid} show mode -> {checked}")
             )
@@ -736,7 +749,7 @@ class EduCheckerWindow(QMainWindow):
         if not path.is_file():
             return
         lines = path.read_text(encoding="utf-8-sig", errors="replace").splitlines()
-        
+
         while not self.combo_queue.empty():
             try:
                 self.combo_queue.get_nowait()
@@ -745,17 +758,17 @@ class EduCheckerWindow(QMainWindow):
                 break
 
         valid_count = 0
-        selected_uni = self.engine_selector.currentText()
+        selected_uni = self._active_engine()
         umi_default_bac = getattr(self, '_umi_default_bac', '') if selected_uni == "UMI" else ''
-        
+
         for line in lines:
             line = line.strip()
             if not line or line.startswith("#") or "CNE" in line.upper() or "MASSAR" in line.upper() or "CARTE" in line.upper() or "DATE" in line.upper() or "BAC" in line.upper():
                 continue
             parts = [p.strip() for p in line.split(":") if p.strip()]
-            
+
             cne, cni, dob, bac = "", "", "", ""
-            
+
             if len(parts) == 2:
                 cne = parts[0]
                 dob = parts[1]
@@ -768,14 +781,14 @@ class EduCheckerWindow(QMainWindow):
                 cni = parts[1]
                 dob = parts[2]
                 bac = parts[3]
-            
+
             if selected_uni == "UMI" and not bac:
                 bac = umi_default_bac
-            
+
             if cne:
                 self.combo_queue.put((cne, cni, dob, bac))
                 valid_count += 1
-                    
+
         self.total_loaded_combos = valid_count
         self.diagnostic("checker", "combos_loaded", {"count": valid_count, "university": selected_uni})
         self.log(f"Loaded {valid_count} combos for [{selected_uni}] from source file.")
@@ -806,14 +819,19 @@ class EduCheckerWindow(QMainWindow):
             QMessageBox.warning(self, "University Selection Required", "⚠️ Please select a valid University Engine from the dropdown menu before starting!")
             return
 
+        self._session_engine = selected_uni
+        self.engine_selector.setEnabled(False)
+
         if selected_uni == "UMI":
             default_bac, ok = QInputDialog.getText(
-                self, "UMI Session Baccalaureate Year", 
-                "أدخل سنة الباكالوريا الافتراضية الخاصة بـ UMI لهذه الجلسة (مثال: 2022):", 
+                self, "UMI Session Baccalaureate Year",
+                "أدخل سنة الباكالوريا الافتراضية الخاصة بـ UMI لهذه الجلسة (مثال: 2022):",
                 QLineEdit.Normal, "2022"
             )
             if not ok:
-                return  
+                self._session_engine = None
+                self.engine_selector.setEnabled(True)
+                return
             self._umi_default_bac = default_bac.strip()
             self.log(f"[UMI SESSION] Default Baccalaureate Year set to: {self._umi_default_bac}")
         else:
@@ -825,6 +843,8 @@ class EduCheckerWindow(QMainWindow):
 
         if self.combo_queue.empty():
             QMessageBox.warning(self, "Source File", "Please select a valid source file containing valid combos.")
+            self._session_engine = None
+            self.engine_selector.setEnabled(True)
             return
 
         if self.runtime_thread and self.runtime_thread.isRunning():
@@ -844,15 +864,21 @@ class EduCheckerWindow(QMainWindow):
             )
             if answer != QMessageBox.StandardButton.Yes:
                 self.log("[DIRECT] Cancelled by user.")
+                self._session_engine = None
+                self.engine_selector.setEnabled(True)
                 return
             lines = []
         else:
             if not Path(proxy_path_text).is_file():
                 QMessageBox.warning(self, "Proxy File", "Selected proxy file does not exist.")
+                self._session_engine = None
+                self.engine_selector.setEnabled(True)
                 return
             lines = self.load_proxies()
             if not lines:
                 QMessageBox.warning(self, "Proxy File", "The selected proxy file is empty.")
+                self._session_engine = None
+                self.engine_selector.setEnabled(True)
                 return
 
         self.results = []
@@ -933,18 +959,20 @@ class EduCheckerWindow(QMainWindow):
         if not self.workers and (self.stopping or self.good_count == 0):
             self.start_btn.setEnabled(True)
             self.threads.setEnabled(True)
+            self.engine_selector.setEnabled(True)
+            self._session_engine = None
 
     def start_browser_sessions(self):
         if self.stopping:
             return
         capacity = self.threads.value()
-        selected_uni = self.engine_selector.currentText()
+        selected_uni = self._active_engine()
         used_ids = {w.browser_id for w in self.workers}
-        
+
         for browser_id in range(1, capacity + 1):
             if browser_id in used_ids:
                 continue
-            
+
             index = browser_id - 1
             show_btn = self.browser_show_buttons[index] if 0 <= index < len(self.browser_show_buttons) else None
             is_shown = show_btn.isChecked() if show_btn else False
@@ -973,7 +1001,7 @@ class EduCheckerWindow(QMainWindow):
             worker.finished.connect(lambda w=worker: self.worker_finished(w))
             self.workers.append(worker)
             used_ids.add(browser_id)
-            
+
             card = self._browser_cards.get(browser_id)
             if card is not None:
                 card.show()
@@ -987,27 +1015,27 @@ class EduCheckerWindow(QMainWindow):
             location.setText(f"⌖ Proxy: {proxy_info[:28]}")
             status_label.setText(f"Status: {status}")
 
-    def handle_result(self, cne, cni, status, detail):
+    def handle_result(self, engine_name, cne, cni, status, detail):
         record = (cne, cni, status, detail)
         self.results.append(record)
-        self.diagnostic("checker", "result_received", {"cne": cne, "status": status, "detail": detail})
+        self.diagnostic("checker", "result_received", {"engine": engine_name, "cne": cne, "status": status, "detail": detail})
 
         row = self.table.rowCount()
         self.table.insertRow(row)
         for column, value in enumerate(record):
             self.table.setItem(row, column, QTableWidgetItem(str(value)))
 
-        self.auto_save_classified_result(record)
+        self.auto_save_classified_result(record, engine_name=engine_name)
         self.update_results_header_display()
 
-    def auto_save_classified_result(self, record):
+    def auto_save_classified_result(self, record, engine_name=None):
         try:
             if getattr(sys, "frozen", False):
                 base = Path(sys.executable).resolve().parent
             else:
                 base = Path(__file__).resolve().parent.parent
 
-            selected_uni = self.engine_selector.currentText()
+            selected_uni = engine_name or self._active_engine()
             parent_dir = base / "output" / "Edu_Checker" / selected_uni
             status = record[2]
 
@@ -1079,6 +1107,8 @@ class EduCheckerWindow(QMainWindow):
         if self.combo_queue.empty() and not self.workers:
             self.start_btn.setEnabled(True)
             self.threads.setEnabled(True)
+            self.engine_selector.setEnabled(True)
+            self._session_engine = None
             self.log("[CHECKER] All checking tasks completed.")
         self.update_counters()
 
@@ -1088,6 +1118,8 @@ class EduCheckerWindow(QMainWindow):
             self.runtime_thread.stop()
         for worker in self.workers:
             worker.stop()
+        self.engine_selector.setEnabled(True)
+        self._session_engine = None
         self.log("[STOP] Stop requested.")
         self.diagnostic("checker", "stop_requested", {})
 
@@ -1107,7 +1139,7 @@ class EduCheckerWindow(QMainWindow):
         self.log("[UI] Results cleared.")
 
     def open_file(self):
-        selected_uni = self.engine_selector.currentText()
+        selected_uni = self._active_engine()
         if getattr(sys, "frozen", False):
             base = Path(sys.executable).resolve().parent
         else:
@@ -1115,7 +1147,7 @@ class EduCheckerWindow(QMainWindow):
 
         base_dir = base / "output" / "Edu_Checker" / selected_uni
         base_dir.mkdir(parents=True, exist_ok=True)
-        
+
         if base_dir.is_dir():
             if sys.platform == "win32":
                 os.startfile(str(base_dir))
@@ -1144,4 +1176,3 @@ if __name__ == "__main__":
     window = EduCheckerWindow()
     window.show()
     sys.exit(app.exec())
-    
