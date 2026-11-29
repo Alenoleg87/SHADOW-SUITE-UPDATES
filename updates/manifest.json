@@ -1,8 +1,8 @@
 {
   "app": "SHADOW-SUITE-PRO",
-  "version": "2.2.29",
+  "version": "2.2.30",
   "channel": "stable",
-  "release_dir": "updates/releases/v2.2.29",
+  "release_dir": "updates/releases/v2.2.30",
   "files": [
     {
       "path": "integrations/__init__.py",
@@ -31,6 +31,14 @@
     {
       "path": "integrations/proxy_runtime.py",
       "sha256": "ef59f2a4ca9bc3e90ba68c792461c8c90bd783dfc00598495a499d9461fa6582"
+    },
+    {
+      "path": "integrations/sheets_poster.py",
+      "sha256": "c77db6b50f9992c17d5ac20b0fd0000288a415d97563748cf4906f9972947722"
+    },
+    {
+      "path": "integrations/sheets_webhook.py",
+      "sha256": "b24e711cb23615274b9d747f1d092b15d9f86ad26e43ac3fcd8aaca398160055"
     },
     {
       "path": "integrations/system_diagnostic.py",
@@ -86,7 +94,7 @@
     },
     {
       "path": "tools/edu_checker.py",
-      "sha256": "b118ee09935d72a01b8806487846638a6769417b8eff9d043721906ec6cbb760"
+      "sha256": "e3223a23ed889f99cda8a1c7b0876637c24c5adc6785231ba6271080e7708e53"
     }
   ]
 }
