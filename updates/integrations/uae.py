@@ -1,8 +1,9 @@
 """
-UAE RECUPMAIL ENGINE — Page 1 Custom Delays + p.well Activation Scan + Google Redirection Guard
+UAE RECUPMAIL ENGINE — Per-Field Delay (15-20s Whole Value) + p.well Activation Scan + Google Redirection Guard
 """
 
 import re
+import time
 import random
 from integrations.pass_manager import PassManager
 from integrations.contact_manager import ContactManager
@@ -19,13 +20,14 @@ class UAEEngine:
         self.pass_manager = PassManager()
         self.contact_manager = ContactManager()
 
-    def _type_human(self, locator, text, min_delay_ms, max_delay_ms, timeout=15000):
+    def _fill_field_with_delay(self, page, locator, text, min_delay_s, max_delay_s, char_delay_ms=120, timeout=15000):
         locator.wait_for(state="attached", timeout=timeout)
         locator.scroll_into_view_if_needed(timeout=timeout)
         locator.click(force=True, timeout=timeout)
         locator.fill("", timeout=timeout)
-        for ch in str(text):
-            locator.press_sequentially(ch, delay=random.randint(min_delay_ms, max_delay_ms))
+        field_delay_ms = int(random.uniform(min_delay_s, max_delay_s) * 1000)
+        page.wait_for_timeout(field_delay_ms)
+        locator.press_sequentially(str(text), delay=char_delay_ms)
 
     def run_workflow(self, page, arg1, arg2, arg3="", arg4=""):
         cne = str(arg1).strip()
@@ -48,12 +50,12 @@ class UAEEngine:
                 pass
             page.wait_for_timeout(800)
 
-            # 2. تعبئة CNE (15-20s + 10s)، CIN (10-20s + 10s)، و birthDate (10-20s + 10s)
+            # 2. تعبئة CNE كامل بـ delay 15-20s + 10s، ثم CIN كامل بـ delay 10-20s + 10s، ثم birthDate كامل بـ delay 10-20s + 10s
             try:
-                self._type_human(page.locator("input#CNE").first, cne, 15000, 20000)
+                self._fill_field_with_delay(page, page.locator("input#CNE").first, cne, 15.0, 20.0, char_delay_ms=120)
                 page.wait_for_timeout(10000)
 
-                self._type_human(page.locator("input#CIN").first, cin, 10000, 20000)
+                self._fill_field_with_delay(page, page.locator("input#CIN").first, cin, 10.0, 20.0, char_delay_ms=120)
                 page.wait_for_timeout(10000)
 
                 clean_dob = re.sub(r"[^0-9]", "", dob)
@@ -62,7 +64,7 @@ class UAEEngine:
                 else:
                     formatted_dob = dob
 
-                self._type_human(page.locator("input#birthDate").first, formatted_dob, 10000, 20000)
+                self._fill_field_with_delay(page, page.locator("input#birthDate").first, formatted_dob, 10.0, 20.0, char_delay_ms=120)
                 page.wait_for_timeout(10000)
             except Exception as e:
                 result_data["status"] = LoginState.LOGIN_ERROR
@@ -200,9 +202,9 @@ class UAEEngine:
                 mobile_phone, secondary_email = self.contact_manager.get_contact()
 
                 try:
-                    self._type_human(page.locator("input#new_password").first, target_password, 130, 220)
+                    self._fill_field_with_delay(page, page.locator("input#new_password").first, target_password, 0.2, 0.4, char_delay_ms=110)
                     page.wait_for_timeout(300)
-                    self._type_human(page.locator("input#password_check").first, target_password, 130, 220)
+                    self._fill_field_with_delay(page, page.locator("input#password_check").first, target_password, 0.2, 0.4, char_delay_ms=110)
                     page.wait_for_timeout(400)
                 except Exception as e:
                     result_data["status"] = LoginState.UNKNOWN
@@ -210,9 +212,9 @@ class UAEEngine:
                     return result_data
 
                 try:
-                    self._type_human(page.locator("input#phone").first, mobile_phone, 120, 210)
+                    self._fill_field_with_delay(page, page.locator("input#phone").first, mobile_phone, 0.2, 0.4, char_delay_ms=110)
                     page.wait_for_timeout(350)
-                    self._type_human(page.locator("input#email_perso").first, secondary_email, 120, 210)
+                    self._fill_field_with_delay(page, page.locator("input#email_perso").first, secondary_email, 0.2, 0.4, char_delay_ms=110)
                     page.wait_for_timeout(500)
                 except Exception as e:
                     result_data["status"] = LoginState.UNKNOWN
@@ -283,4 +285,3 @@ class UAEEngine:
             result_data["detail"] = f"Failed: Exception - {type(e).__name__}: {str(e).splitlines()[0]}"
 
         return result_data
-    
