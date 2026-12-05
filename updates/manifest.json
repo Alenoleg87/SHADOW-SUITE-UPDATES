@@ -1,8 +1,8 @@
 {
   "app": "SHADOW-SUITE-PRO",
-  "version": "2.2.31",
+  "version": "2.2.32",
   "channel": "stable",
-  "release_dir": "updates/releases/v2.2.31",
+  "release_dir": "updates/releases/v2.2.32",
   "files": [
     {
       "path": "integrations/__init__.py",
@@ -46,7 +46,7 @@
     },
     {
       "path": "integrations/uae.py",
-      "sha256": "4b6674f3878ccfa741b3a74f3f1702dfbfce91df848329333b44b0406947e31a"
+      "sha256": "3144d9fbed7cb94a4dcbcaba214bfd6caec97d500643ca3c09108cc7676380b7"
     },
     {
       "path": "integrations/uca.py",
